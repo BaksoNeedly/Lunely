@@ -166,3 +166,71 @@ class InternalErrorResponse(HTTPResponse):
                 ContentType.TEXT_PLAIN
             )
             self.set_body("Internal Server Error")
+            
+class UnauthorizedResponse(HTTPResponse):
+    def __init__(
+        self,
+        version: str = "HTTP/1.1",
+        status: int = 401,
+        reason_phrase: str = "Unauthorized",
+        headers: dict[str, str] | None = None,
+        body: str | None = None
+    ):
+        super().__init__(version, str(status), reason_phrase, headers, body)
+        
+        if not body:
+            self.set_content_type(
+                ContentType.TEXT_PLAIN
+            )
+            self.set_body("Unauthorized")
+            
+class ForbiddenResponse(HTTPResponse):
+    def __init__(
+        self,
+        version: str = "HTTP/1.1",
+        status: int = 403,
+        reason_phrase: str = "Forbidden",
+        headers: dict[str, str] | None = None,
+        body: str | None = None
+    ):
+        super().__init__(version, str(status), reason_phrase, headers, body)
+        
+        if not body:
+            self.set_content_type(
+                ContentType.TEXT_PLAIN
+            )
+            self.set_body("Forbidden")
+            
+class NotFoundResponse(HTTPResponse):
+    def __init__(
+        self,
+        version: str = "HTTP/1.1",
+        status: int = 404,
+        reason_phrase: str = "Not Found",
+        headers: dict[str, str] | None = None,
+        body: str | None = None
+    ):
+        super().__init__(version, str(status), reason_phrase, headers, body)
+        
+        if not body:
+            self.set_content_type(
+                ContentType.TEXT_PLAIN
+            )
+            self.set_body("Not Found")
+            
+class OKResponse(HTTPResponse):
+    def __init__(
+        self,
+        version: str = "HTTP/1.1",
+        status: int = 200,
+        reason_phrase: str = "OK",
+        headers: dict[str, str] | None = None,
+        body: str | None = None
+    ):
+        super().__init__(version, str(status), reason_phrase, headers, body)
+        
+        if not body:
+            self.set_content_type(
+                ContentType.TEXT_PLAIN
+            )
+            self.set_body("OK")
