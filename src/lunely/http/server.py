@@ -1,18 +1,25 @@
-from lunely.config import server_config
+import json
+
+from lunely.auth.hooks import AuthenticationHooks
+from lunely.config import app_config, server_config
 import socket
 import threading
+from lunely.config.lunely import LunelyConfig
 from lunely.hooks.error import ErrorHooks
 from lunely.hooks.request_hooks import RequestHooks
+from lunely.hooks.sse import SSEHooks
 from lunely.http.request import HTTPRequest
 from lunely.http.router import HTTPRouter
 from lunely.middleware.pipeline import MiddlewarePipeline
-from lunely.registrars.middleware import MiddlewareRegistrar
+from lunely._startup.middleware import MiddlewareRegistrar
+from lunely.session.session import Session
 from lunely.session.session_manager import SessionManager
+from lunely.session.sse_manager import SSEManager
 from lunely.websocket.server import WebSocketServer
 from pathlib import Path
-from lunely.http.response import HTTPResponse
+from lunely.http.response import HTTPResponse, NotFoundResponse, SSERejectResponse
 from ..lifecycle import Lifecycle
-from lunely.logging import get_logger
+from lunely.logging import get_logger, log_error, log_info
 
 import time
 
@@ -23,7 +30,8 @@ class HTTPServer:
         host: str = "0.0.0.0", 
         port: int = 8080,
         server_name: str = "Lunely Server",
-        server_id: str = "lunely"
+        server_id: str = "lunely",
+        settings: LunelyConfig | None = None
     ):
         self._lifecycle = Lifecycle()
         self._status = False
@@ -36,17 +44,35 @@ class HTTPServer:
         
         self._request_hooks = RequestHooks()
         self._error_hooks = ErrorHooks()
+        self._sse_hooks = SSEHooks()
+        
+        self._auth_hooks = AuthenticationHooks()
         
         self._middleware_pipeline = MiddlewarePipeline()
+
+        self._settings = settings or LunelyConfig()
         
+        self._address = (host, port)
+        
+        # SSE Manager
+        self._sse_manager = SSEManager()
+        
+        self._startup()
+        
+    def get_authentication_hooks(self) -> AuthenticationHooks:
+        return self._auth_hooks
+        
+    def _startup(self) -> None:
         # Registrar
         middleware_registrar = MiddlewareRegistrar(
             self._middleware_pipeline,
-            self._session_manager
+            self._session_manager,
+            self._settings
         )
         middleware_registrar.register()
-        
-        self._address = (host, port)
+
+    def get_settings(self) -> LunelyConfig:
+        return self._settings
         
     def get_name(self) -> str:
         return self._name
@@ -75,8 +101,14 @@ class HTTPServer:
     def get_error_hooks(self) -> ErrorHooks:
         return self._error_hooks
     
+    def get_sse_hooks(self) -> SSEHooks:
+        return self._sse_hooks
+    
     def get_middleware_pipeline(self) -> MiddlewarePipeline:
         return self._middleware_pipeline
+    
+    def get_sse_manager(self) -> SSEManager:
+        return self._sse_manager
 
     def start(self) -> None:
         self._server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -97,14 +129,45 @@ class HTTPServer:
         self._server.close()
     
     def on_enable(self) -> None:
-        self._logger.info("Listening on " + f"{self._address}...")
-        self._logger.info(f"{len(self._router.get_all())} routes are registered.")
-        self._logger.info(f"{len(self._request_hooks.get_all())} request hooks are registered.")
-        self._logger.info(f"{len(self._middleware_pipeline.get_all())} middlewares are registered.")
-        self._logger.info(f"{len(self._error_hooks.get_all())} error hooks are registered.")
-        self._logger.info(f"{len(self._session_manager.get_session_hooks().get_all())} session hooks are registered.")
-        self._logger.info(f"{len(self._websocket_server.get_access_hooks())} websocket session access hooks are registered.")
-        self._logger.info(f"{len(self._websocket_server.get_websocket_hooks().get_all())} websocket session hooks are registered.")
+        server_log_context = {
+            "session_id": "SERVER",
+            "session_ip": self._address[0],
+            "method": "SYSTEM",
+            "path": "/",
+        }
+        self._server_throw_log("Listening on " + f"{self._address}...", **server_log_context)
+        self._server_throw_log(
+            f"{len(self._router.get_all())} routes are registered.",
+            **server_log_context,
+        )
+        self._server_throw_log(
+            f"{len(self._request_hooks.get_all())} request hooks are registered.",
+            **server_log_context,
+        )
+        self._server_throw_log(
+            f"{len(self._middleware_pipeline.get_all())} middlewares are registered.",
+            **server_log_context,
+        )
+        self._server_throw_log(
+            f"{len(self._error_hooks.get_all())} error hooks are registered.",
+            **server_log_context,
+        )
+        self._server_throw_log(
+            f"{len(self._session_manager.get_session_hooks().get_all())} session hooks are registered.",
+            **server_log_context,
+        )
+        self._server_throw_log(
+            f"{len(self._websocket_server.get_access_hooks())} websocket session access hooks are registered.",
+            **server_log_context,
+        )
+        self._server_throw_log(
+            f"{len(self._websocket_server.get_websocket_hooks().get_all())} websocket session hooks are registered.",
+            **server_log_context,
+        )
+        self._server_throw_log(
+            f"{len(self.get_authentication_hooks().get_all())} authentication hooks are registered.",
+            **server_log_context,
+        )
         
         threading.Thread(target=self.on_command).start()
         threading.Thread(target=self.time_run).start()
@@ -121,16 +184,8 @@ class HTTPServer:
             if not raw:
                 break
             data += raw
-        
-
-        response = HTTPResponse(
-            status="404",
-            reason_phrase="Not Found",
-            headers={
-                "Content-Type": "text/html; charset=utf-8"
-            },
-            body="<h1>404 Not Found</h1>"
-        )
+            
+        session = None
         
         if data:
             try:
@@ -141,14 +196,25 @@ class HTTPServer:
                     hook(request) 
                 
                 session = self._session_manager.extract_session(request)
-                session_id = session.get_session_id() if session else None
-                if session_id:
-                    session_label = f"'{session_id[:8]}...'"
-                else:
-                    session_label = "'UNKNOWN SESSION'"
                 
-                self._logger.info(
-                    f"{session_label} Request: '{request.get_url().get_full_path()}'"
+                if session:
+                    session.set_socket(client_socket)
+                    session.touch()
+                
+                session_id = session.get_session_id() if session else "UNKNOWN SESSION"
+                session_ip = str(client_socket.getpeername())
+                if session and session.get_session_id():
+                    session_label = f"{session_id[:8]}..."
+                else:
+                    session_label = "UNKNOWN SESSION"
+                    
+                method = request.get_method()
+                path = request.get_url().get_full_path()
+                self._server_throw_log(
+                    session_id=session_label,
+                    session_ip=session_ip,
+                    method=method,
+                    path=path,
                 )
     
                 headers = request.get_headers()
@@ -160,7 +226,13 @@ class HTTPServer:
                     return
                 
                 if not self._router.is_route_by_request(request):
-                    self._logger.info(f"Path '{request.get_url().get_full_path()}' responded with nothing, as a result server respond '404 Not Found'")
+                    self._server_throw_log(
+                        "responded with nothing, as a result server responded '404 Not Found'",
+                        session_id=session_label,
+                        session_ip=session_ip,
+                        method=method,
+                        path=path,
+                    )
     
                 # self.write_log(data.decode(app_config.ENCODING))
                 endpoint = self.get_router().endpoint(request)
@@ -170,10 +242,61 @@ class HTTPServer:
                     endpoint
                 )
                 
-                if middleware:
-                    response = middleware
-                else:
+                if not middleware:
                     self._logger.warning(f"Failed to receive: '{request.get_method()}', '{request.get_url().get_path()}'")
+                    raise
+                
+                response = middleware
+                
+                # SERVER SENT EVENTS
+                if response.is_sse():
+                                        
+                    if not session or not session.get_session_id():
+                        log_error(session_label + " SE Connection Rejected.")
+                        client_socket.sendall(SSERejectResponse().build())
+                        client_socket.close()
+                        return
+                    
+                    # if sse_session:
+                    #     sse_session.get_client_socket().close()
+                    #     sse_session.set_client_socket(client_socket)
+                    # else:
+                    #     sse_session = self._sse_manager.add(session, client_socket)
+                    
+                    
+                    sse_session = self._sse_manager.add(session, client_socket)
+                    try:
+                        client_socket.sendall(response.build())
+                        self.throw_log_by_session_request(
+                            "SSE Connection Accepted",
+                            session=session,
+                            request=request
+                        )
+                        
+                        log_info(str(len(self._sse_manager.get_all())) + " SSE Connections.")
+                        for _ in self._sse_hooks.get_all():
+                            _(sse_session)
+                            
+                        sse_session.send_sse_data(
+                            json.dumps({
+                                "type": "init",
+                                "id": sse_session.get_id()
+                            }).encode(app_config.ENCODING)
+                        )
+                            
+                        while True:
+                            client_socket.sendall(b": hearbeat\n\n")
+                            time.sleep(5)
+                    except:
+                        self.throw_log_by_session_request(
+                            f"{client_socket.getpeername()} SSE Connection Closed",
+                            session=session,
+                            request=request
+                        )
+                    finally:
+                        self._sse_manager.remove(sse_session.get_id())
+                        return
+                        
             except Exception as exc:
                 tb = exc.__traceback__
                 while tb is not None:
@@ -193,8 +316,8 @@ class HTTPServer:
                     reason_phrase="Internal Server Error",
                     headers={"Content-Type": "text/plain; charset=utf-8"},
                     body="Internal Server Error"
-                )
- 
+                )            
+            
             # DEBUG
             # print("HTTPSERVER: ", SessionManager.size(), "sessions.")
             # print(len(RouteManager.get_all()), "ROUTES")
@@ -204,31 +327,30 @@ class HTTPServer:
             # print("RESPONSE BODY:", response.decode().split("\r\n\r\n",1)[1])
             # print(request.get_data(), "\r\n")
             # print(response.decode(app_config.ENCODING), "\r\n")
+        else:
+            response = NotFoundResponse()
+            
         client_socket.sendall(response.build())
         client_socket.close()
         
     def time_run(self):
         while True:
             time.sleep(1)
-            
-            # PasswordResetTokenRepository.delete_expired(TimeUtils.get_current_time_stamp())
-
-            # self.info(f"MESSAGES: {MessageRepository.get_messages()}")
-            # MessageRepository.get_messages()
-
-            # self.info("TOTAL SESSION: " + str(len(SessionManager.get_all())))
-            # for id, s in SessionManager.get_all().items():
-            #     self.info("SESSION:" + s.get_session_id() + f": {s.get_username()} {s.get_email()} {s.is_authenticated()}")
-
-            # self.info("\n")
-
-            # self.info("TOTAL USER: " + str(len(UserManager.get_all())))
-            # for id, s in UserManager.get_all().items():
-            #     self.info("USER:" + s.get_session_id() + f": {s.get_username()}")
-
+            for id, session in list(self._session_manager.get_all().items()):
+                if session.is_expired():
+                    self._session_manager.close(id)
+                    self._logger.info(
+                        f"'{session.get_short_id()}' Closed due to timeout.",
+                    )
 
     def info(self, msg: str) -> None:
-        self._logger.info(msg)
+        self._server_throw_log(
+            msg,
+            session_id="SERVER",
+            session_ip=self._address[0],
+            method="SYSTEM",
+            path="/",
+        )
 
     def write_log(self, log: str):
         with open(Path(__file__).parent / "log.txt", "w", encoding="utf-8") as file:
@@ -244,3 +366,38 @@ class HTTPServer:
             self.info(str(e))
         finally:
             self.close()
+
+    def _server_throw_log(
+        self, 
+        *log: str,
+        session_id: str,
+        session_ip: str,
+        method: str,
+        path: str,
+    ) -> None:
+        message = " ".join(log)
+        self._logger.info(
+            f"'{session_id}' IP: {session_ip} Method: '{method}' Path: {path} {message}"
+        )
+    
+    def throw_log_by_session_request(
+        self,
+        *log: str,
+        session: Session,
+        request: HTTPRequest
+    ):
+        self._server_throw_log(
+            *log,
+            session_id=session.get_short_id(),
+            session_ip=session.get_socket().getpeername(),
+            method=request.get_method(),
+            path=request.get_url().get_full_path()
+        )
+        
+    
+    # def _register_startups(self)
+        
+class ServerRegistrar:
+    
+    def __init__(self) -> None:
+        pass

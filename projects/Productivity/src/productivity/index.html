@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Productivity</title>
+</head>
+<body>
+    <h1>Productivity</h1>
+    <p>Catat pengeluaran, lalu minta komentar singkat dari AI.</p>
+
+    <form id="pengeluaran">
+        <p>
+            <label>
+                Pengeluaran<br>
+                <input id="description" placeholder="Contoh: makan siang" required>
+            </label>
+        </p>
+        <p>
+            <label>
+                Nominal<br>
+                <input id="amount" type="number" min="0" step="0.01" placeholder="25000" required>
+            </label>
+        </p>
+        <p>
+            <label>
+                Tanggal<br>
+                <input id="date" type="date" required>
+            </label>
+        </p>
+        <p>
+            <label>
+                Prompt untuk AI (opsional)<br>
+                <textarea id="prompt" rows="4" cols="40" placeholder="Apakah pengeluaran ini wajar?"></textarea>
+            </label>
+        </p>
+        <button type="submit">Simpan Pengeluaran</button>
+    </form>
+
+    <p id="status" role="status"></p>
+    <pre id="hasil"></pre>
+
+    <script>
+        const pengeluaranForm = document.querySelector("#pengeluaran");
+        const statusEl = document.querySelector("#status");
+        const hasilEl = document.querySelector("#hasil");
+        const dateInput = document.querySelector("#date");
+
+        dateInput.value = new Date().toISOString().slice(0, 10);
+
+        pengeluaranForm.addEventListener(
+            "submit",
+            async (event) => {
+                event.preventDefault();
+
+                statusEl.textContent = "Menyimpan pengeluaran dan meminta komentar AI...";
+                hasilEl.textContent = "";
+
+                const response = await fetch(
+                    "/api/productivity",
+                    {
+                        method: "POST",
+                        headers: {
+                            "Content-Type": "application/json"
+                        },
+                        body: JSON.stringify(
+                            {
+                                description: document.querySelector("#description").value,
+                                amount: document.querySelector("#amount").value,
+                                date: document.querySelector("#date").value,
+                                prompt: document.querySelector("#prompt").value
+                            }
+                        )
+                    }
+                );
+
+                const result = await response.json();
+                if (!response.ok) {
+                    statusEl.textContent = result.error;
+                    return;
+                }
+
+                statusEl.textContent = `Pengeluaran #${result.id} berhasil disimpan.`;
+                hasilEl.textContent = `Respons AI:\n${result.ai}`;
+            }
+        )
+    </script>
+</body>
+</html>

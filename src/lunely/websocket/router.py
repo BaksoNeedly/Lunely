@@ -1,5 +1,7 @@
 from collections.abc import Callable
 
+from lunely.logging import log_error
+
 from ..utils.json_parser import JSONParser
 from .frame import WebSocketFrame
 from ..session.client_session import ClientSession
@@ -21,9 +23,9 @@ class WebSocketRouter:
         raw_payload = WebSocketFrame.parse(frame)
         payload = JSONParser.parse(raw_payload)
         type = str(payload.get("type", "")).strip().lower()
-
+        
         if not type:
-            print("Invalid websocket payload type.")
+            log_error("Invalid websocket payload type.")
             return
 
         handler = self.get(type)

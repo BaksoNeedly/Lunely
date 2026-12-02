@@ -1,7 +1,7 @@
 from collections.abc import Callable
 
 from .request import HTTPRequest
-from .response import HTTPResponse
+from .response import HTTPResponse, NotFoundResponse
 
 Handler = Callable[[HTTPRequest], HTTPResponse]
 Endpoint = Callable[[HTTPRequest], HTTPResponse]
@@ -26,6 +26,9 @@ class HTTPRouter:
 
     def post(self, path: str, handler: Handler):
         self.register("POST", path, handler)
+        
+    def delete(self, path: str, handler: Handler):
+        self.register("DELETE", path, handler)
 
     def route(self, request: HTTPRequest) -> HTTPResponse | None:
         method = request.get_method()
@@ -44,10 +47,7 @@ class HTTPRouter:
         handler = self.resolve(method, path)
         
         def not_found_endpoint(_request: HTTPRequest) -> HTTPResponse:
-            return HTTPResponse(
-                status="404",
-                reason_phrase="Not Found"
-            )
+            return NotFoundResponse()
         if not handler:
             return not_found_endpoint
 

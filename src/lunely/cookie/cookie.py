@@ -16,7 +16,7 @@ class Cookie:
             response += f"{k}={v}; "
 
         response += f"Path={path}; "
-        if max_age:
+        if max_age is not None:
             response += f"Max-Age={max_age}; "
         response += f"HttpOnly; " if http_only else ""
         response += f"SameSite={same_site.value}; " if same_site else ""

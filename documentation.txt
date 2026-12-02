@@ -1,2 +1,77 @@
 15/09/2026
 adding child class to http response. (OK, Not Found, Forbidden, Unauthorized)
+
+6/11/2026
+replacing APPLICATION_JAVASCRIPT to TEXT_JAVASCRIPT in content_type.
+adding postgre for Lunely database.
+added new JSResponse.
+added UnprocessableContent for response.
+added redirect
+added Event-Stream Content Type.
+Fixed plain websocket's thrown errors.
+add server sent events.
+added socket property to session.
+JSONResponse now require body param to work.
+added HTMLResponse.
+
+added decorator for router.
+server = HTTPServer()
+@server.get_router().get("/")
+def example(request):
+    return HTTPResponse()
+
+added ServerConfig
+added if database enabled and user repository enabled then login is mandatory
+
+
+FEATURES
+tambahahkan Enum headers biar memudahkan.
+sementara aku gak tambahin middleware session logged authentication dulu.
+clien tbisa buka banyak sse, jadi bisa spam sehingg aserver overload.
+client yg buka lebih dari 1 sse itu tuh walauoun dua, yg berjalan cuman 1. soalnya kena blocking sse pertama.
+tambahkan limit request maksimal 100 aja.
+
+custom page login path.
+
+added '"argon2-cffi>=25.1",' 
+added session timeout.
+
+tambahin SQLLite.
+ketika database True, maka cek kalau dia pake postgre, maka cek dia ada postgre atau engga.
+
+added server settings.
+added database config.
+added repository config.
+
+added HTTPServerInterface to avoid circular module.
+
+
+CARA CREATE VENV
+py -m venv .venv
+
+CARA PAKAI VENV
+.\.venv\Scripts\python.exe ...
+CONTOH = .\.venv\Scripts\python.exe -m pip install -U google-genai
+# -U means Upgrade
+
+
+
+
+CARA CREATE NODE
+npm init
+npm init -y (Quick setup)
+
+npm install
+npm install -D typescript
+# -D means save to package.json, and 'typescript' specify the installation
+
+# in package.json, add 'include' and 'exclude'
+# in tsconfig, delete:
+# "sourceMap": true,
+# "declaration": true,
+# "declarationMap": true,
+# to avoid excess files.
+# module = "esnext"
+
+npx tsc --init   # cukup sekali untuk membuat konfigurasi
+npx tsc          # setiap kali ingin compile

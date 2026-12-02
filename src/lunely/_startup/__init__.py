@@ -1,0 +1,1 @@
+"""Internal startup registration components."""

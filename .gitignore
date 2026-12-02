@@ -42,4 +42,9 @@ basic_web/
 tests/
 
 scripts/
-database/
+
+Expenses/
+
+examples/
+
+documentation.txt

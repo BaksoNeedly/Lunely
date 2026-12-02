@@ -14,6 +14,8 @@ class HTTPRequest:
         self._headers: dict[str, str] = data["headers"]
         self._headers_end = data["header_end"]
         self._body = data["body"]
+        
+        self._client_socket = client_socket
 
     def get_data(self):
         return self._data
@@ -35,3 +37,6 @@ class HTTPRequest:
 
     def get_body(self) -> bytes:
         return self._body
+    
+    def get_client_socket(self) -> socket.socket:
+        return self._client_socket
